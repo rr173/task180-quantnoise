@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -79,6 +80,10 @@ func writeErr(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	msg := err.Error()
 	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		// 客户端取消或超时：不写入响应体（连接多已断开），仅映射状态码避免误报 500。
+		w.WriteHeader(http.StatusGatewayTimeout)
+		return
 	case errors.Is(err, model.ErrNotFound):
 		status = http.StatusNotFound
 	case errors.Is(err, model.ErrInvalidInput),

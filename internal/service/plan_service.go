@@ -26,9 +26,16 @@ type BuildInput struct {
 
 // Build 构建实验计划。
 //
+// 取消语义：context 已取消时立即停止后续构建，且不创建或持久化计划。
+// 入口与持久化前各设一处取消检查点，捕获请求开始前与构建中途的取消。
+//
 // 并发合并：对同一策略的并发构建，加进程内互斥锁后先查既有计划，
 // 存在则直接复用返回，避免重复创建（需求：并发构建同一计划须合并为一个任务）。
 func (s *PlanService) Build(ctx context.Context, in BuildInput) (*model.Plan, error) {
+	// 入口取消检查：请求开始前 context 已取消则立即停止，不读取任何数据。
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	st, err := s.db.GetStrategy(in.StrategyID)
 	if err != nil {
 		return nil, err
@@ -57,21 +64,23 @@ func (s *PlanService) Build(ctx context.Context, in BuildInput) (*model.Plan, er
 		}
 	}
 	outcome := plan.DecideExecutable(st, feasible)
+	// 持久化前取消检查：加载设备/电路/变体期间 context 可能被取消，
+	// 此刻立即停止并返回，确保不创建或持久化计划。
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	p := &model.Plan{
 		ID:         newID("plan"),
 		StrategyID: st.ID,
 		DeviceID:   st.DeviceID,
 		CircuitID:  st.CircuitID,
-		Status:     model.PlanBuilding,
+		Status:     outcome.Status,
 		CreatedAt:  store.NowUTC(),
 	}
+	// 计划以其最终状态单次原子写入，避免中途取消残留 building 行。
 	if err := s.db.CreatePlan(p); err != nil {
 		return nil, fmt.Errorf("create plan: %w", err)
 	}
-	if err := s.db.UpdatePlanStatus(p.ID, outcome.Status); err != nil {
-		return nil, err
-	}
-	p.Status = outcome.Status
 	if outcome.Status == model.PlanExecutable && p.Snapshot == "" {
 		// 预置快照（冻结时覆盖为最终不可变快照）。
 		snap := plan.Snapshot{
