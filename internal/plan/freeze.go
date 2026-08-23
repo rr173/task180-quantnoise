@@ -3,6 +3,7 @@ package plan
 
 import (
 	"fmt"
+	"time"
 
 	"task180-quantnoise/internal/model"
 )
@@ -11,6 +12,8 @@ import (
 //
 // 前置条件：计划状态为 executable；冻结后状态 frozen，
 // 快照写入计划记录，后续任何设备/电路更新不改变快照内容。
+// 冻结时间统一打戳到计划记录与快照，确保持久化后冻结时间非空，
+// 避免下游解引用空指针（*p.FrozenAt）触发 panic。
 func Freeze(p *model.Plan, snap Snapshot) error {
 	if p.Status != model.PlanExecutable {
 		return fmt.Errorf("%w: plan %s is %s, need executable", model.ErrInvalidState, p.ID, p.Status)
@@ -18,12 +21,15 @@ func Freeze(p *model.Plan, snap Snapshot) error {
 	if p.FrozenAt != nil {
 		return fmt.Errorf("%w: plan %s already frozen", model.ErrPlanFrozen, p.ID)
 	}
+	now := time.Now().UTC()
+	snap.FrozenAt = now
 	raw, err := SnapshotJSON(snap)
 	if err != nil {
 		return err
 	}
 	p.Snapshot = raw
 	p.Status = model.PlanFrozen
+	p.FrozenAt = &now
 	return nil
 }
 
