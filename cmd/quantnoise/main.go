@@ -14,6 +14,7 @@ import (
 	"task180-quantnoise/internal/evidence"
 	"task180-quantnoise/internal/httpapi"
 	"task180-quantnoise/internal/model"
+	"task180-quantnoise/internal/plan"
 	"task180-quantnoise/internal/service"
 	"task180-quantnoise/internal/store"
 )
@@ -221,6 +222,14 @@ func runSmoke(db *store.DB) error {
 	if frozen2.Status != model.PlanResultsAttached || frozen2.Snapshot == "" {
 		return fmt.Errorf("重启后计划状态/快照不一致")
 	}
+	// 重启后冻结快照须保留构建时设备的噪声率（噪声依据不丢失）。
+	snap2, err := plan.ParseSnapshot(frozen2.Snapshot)
+	if err != nil {
+		return fmt.Errorf("重启后解析快照失败: %w", err)
+	}
+	if snap2.NoiseRate != 0.02 {
+		return fmt.Errorf("重启后快照噪声率丢失: got %v, want 0.02", snap2.NoiseRate)
+	}
 	ev2, err := app2.Plans.Evidence(ctx, p.ID)
 	if err != nil {
 		return fmt.Errorf("重启后读取证据失败: %w", err)
@@ -229,7 +238,7 @@ func runSmoke(db *store.DB) error {
 		return fmt.Errorf("重启后证据不一致")
 	}
 
-	// 设备噪声模型更新：旧计划保持原快照依据。
+	// 设备噪声模型更新：旧计划保持原快照依据（噪声率不随设备更新改变）。
 	if _, err := app2.Devices.DeclareNoise(ctx, dev.ID, 0.05); err != nil {
 		return fmt.Errorf("update noise: %w", err)
 	}
@@ -239,6 +248,13 @@ func runSmoke(db *store.DB) error {
 	}
 	if frozen3.Snapshot != frozen2.Snapshot {
 		return fmt.Errorf("设备更新不应改变冻结计划快照")
+	}
+	snap3, err := plan.ParseSnapshot(frozen3.Snapshot)
+	if err != nil {
+		return fmt.Errorf("设备更新后解析快照失败: %w", err)
+	}
+	if snap3.NoiseRate != 0.02 {
+		return fmt.Errorf("冻结快照噪声率被设备更新污染: got %v, want 0.02", snap3.NoiseRate)
 	}
 
 	// 8. 负向用例。

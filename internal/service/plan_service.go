@@ -76,8 +76,9 @@ func (s *PlanService) Build(ctx context.Context, in BuildInput) (*model.Plan, er
 		// 预置快照（冻结时覆盖为最终不可变快照）。
 		snap := plan.Snapshot{
 			PlanID: p.ID, StrategyID: st.ID, DeviceID: st.DeviceID, CircuitID: c.ID,
-			CircuitHash: c.Hash, DeviceName: dev.Name, FoldScales: st.FoldScales,
-			Basis: st.Basis, ShotBudget: st.ShotBudget, VariantCount: len(variants),
+			CircuitHash: c.Hash, DeviceName: dev.Name, NoiseRate: dev.NoiseRate,
+			FoldScales: st.FoldScales, Basis: st.Basis, ShotBudget: st.ShotBudget,
+			VariantCount: len(variants),
 		}
 		if raw, err := plan.SnapshotJSON(snap); err == nil {
 			p.Snapshot = raw
@@ -122,9 +123,9 @@ func (s *PlanService) Freeze(ctx context.Context, id string) (*model.Plan, error
 	}
 	snap := plan.Snapshot{
 		PlanID: p.ID, StrategyID: st.ID, DeviceID: st.DeviceID, CircuitID: c.ID,
-		CircuitHash: c.Hash, DeviceName: dev.Name, FoldScales: st.FoldScales,
-		Basis: st.Basis, ShotBudget: st.ShotBudget, VariantCount: len(variants),
-		ExtrapolationOK: len(st.FoldScales) >= 2,
+		CircuitHash: c.Hash, DeviceName: dev.Name, NoiseRate: dev.NoiseRate,
+		FoldScales: st.FoldScales, Basis: st.Basis, ShotBudget: st.ShotBudget,
+		VariantCount: len(variants), ExtrapolationOK: len(st.FoldScales) >= 2,
 	}
 	if err := plan.Freeze(p, snap); err != nil {
 		return nil, err
