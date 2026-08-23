@@ -43,8 +43,14 @@ func (s *DB) Close() error { return s.db.Close() }
 func (s *DB) DBHandle() *sql.DB { return s.db }
 
 // Lock 提供进程内互斥，用于并发构建同一计划的合并。
-func (s *DB) Lock()   {}
-func (s *DB) Unlock() {}
+//
+// Build 在“查既有计划—不存在则创建”之间持锁，串行化该临界区，
+// 避免并发请求同时通过存在性检查后各自 CreatePlan 产生重复计划。
+// SQLite 自身亦设为单写者（SetMaxOpenConns(1)），但单写者只能阻止
+// 第二次插入冲突，无法避免两路都查不到、各自生成不同 ID 的重复计划，
+// 故仍需进程内互斥保证“检查与创建”作为原子动作。
+func (s *DB) Lock()   { s.mu.Lock() }
+func (s *DB) Unlock() { s.mu.Unlock() }
 
 // NowUTC 统一时间源。
 func NowUTC() time.Time { return time.Now().UTC() }
