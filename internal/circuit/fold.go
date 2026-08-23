@@ -37,32 +37,55 @@ func Invert(g model.Gate) model.Gate {
 	return g
 }
 
+// cloneGate 返回门的深拷贝：Qubits 拥有独立的底层数组。
+//
+// 用于修复切片别名：model.Gate 的 Qubits 是切片头（指针+长度+容量），
+// 直接对 []model.Gate 做 copy 只复制结构体值，新旧门的 Qubits 仍指向
+// 同一底层数组——修改变体门的量子位会污染源电路。深拷贝 Qubits 后，
+// 变体与原电路彻底隔离。
+func cloneGate(g model.Gate) model.Gate {
+	if len(g.Qubits) > 0 {
+		q := make([]int, len(g.Qubits))
+		copy(q, g.Qubits)
+		g.Qubits = q
+	}
+	return g
+}
+
 // Fold 把门序列按折叠尺度展开为变体门序列。
 //
 // scale 必须是正奇数（1、3、5……），由 model.IsOddFoldScale 校验。
-// scale=1 表示不折叠（返回原序列的拷贝）。
+// scale=1 表示不折叠（返回原序列的深拷贝）。
+//
+// 无论 scale 取何值，写入变体的每个门都经 cloneGate 深拷贝，Qubits
+// 底层数组独立于源电路——修改变体门不会污染原始电路。
 func Fold(gates []model.Gate, scale int) ([]model.Gate, error) {
 	if !model.IsOddFoldScale(scale) {
 		return nil, fmt.Errorf("%w: fold scale %d must be positive odd", model.ErrInvalidInput, scale)
 	}
 	if scale == 1 {
+		// 恒等折叠：逐门深拷贝。不可用 copy(out, gates)——那是浅拷贝，仅复制
+		// Gate 结构体值，Qubits 切片头仍指向源电路的底层数组，修改变体会污染原电路。
 		out := make([]model.Gate, len(gates))
-		copy(out, gates)
+		for i, g := range gates {
+			out[i] = cloneGate(g)
+		}
 		return out, nil
 	}
 	// 每段折叠：G, G†, G, G†, ... G（长度 = scale，奇数为 G 开头 G 结尾）。
+	// 每个写入变体的门都经 cloneGate 深拷贝，Qubits 底层数组独立于源电路。
 	var out []model.Gate
 	for _, g := range gates {
 		if g.Name == "MEASURE" {
-			out = append(out, g)
+			out = append(out, cloneGate(g))
 			continue
 		}
 		inv := Invert(g)
 		for i := 0; i < scale; i++ {
 			if i%2 == 0 {
-				out = append(out, g)
+				out = append(out, cloneGate(g))
 			} else {
-				out = append(out, inv)
+				out = append(out, cloneGate(inv))
 			}
 		}
 	}

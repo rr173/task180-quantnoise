@@ -92,6 +92,73 @@ func TestFoldScaleOneIsIdentity(t *testing.T) {
 	}
 }
 
+// 回归测试：scale=1 必须深拷贝 Gate.Qubits，修改变体不得污染源电路。
+// 旧实现用 copy(out, gates) 浅拷贝 []model.Gate，仅复制结构体值；
+// Gate.Qubits 切片头仍指向源电路的底层数组 → 改变体量子位会污染原始电路。
+func TestFoldScaleOneQubitsIndependent(t *testing.T) {
+	gates := []model.Gate{
+		{Name: "H", Qubits: []int{0}},
+		{Name: "CNOT", Qubits: []int{0, 1}},
+		{Name: "MEASURE", Qubits: []int{0}, Basis: "Z"},
+	}
+	out, err := Fold(gates, 1)
+	if err != nil {
+		t.Fatalf("fold: %v", err)
+	}
+	if len(out) != len(gates) {
+		t.Fatalf("scale=1 len = %d, want %d", len(out), len(gates))
+	}
+	// 改写变体每个门的量子位底层数组。
+	for i := range out {
+		for j := range out[i].Qubits {
+			out[i].Qubits[j] = 999
+		}
+	}
+	// 源电路量子位必须保持原值，未被变体污染。
+	wantQ := [][]int{{0}, {0, 1}, {0}}
+	for i, w := range wantQ {
+		if len(gates[i].Qubits) != len(w) {
+			t.Fatalf("source gate %d qubits = %v, want %v", i, gates[i].Qubits, w)
+		}
+		for j, q := range w {
+			if gates[i].Qubits[j] != q {
+				t.Fatalf("scale=1 aliasing: source gate %d qubit %d = %d, want %d (variant polluted original circuit)",
+					i, j, gates[i].Qubits[j], q)
+			}
+		}
+	}
+	// 断言底层数组已独立：切片头虽可复用容量，但数据指针不同。
+	for i := range out {
+		if len(out[i].Qubits) > 0 && len(gates[i].Qubits) > 0 &&
+			&out[i].Qubits[0] == &gates[i].Qubits[0] {
+			t.Fatalf("scale=1: variant gate %d Qubits shares backing array with source", i)
+		}
+	}
+}
+
+// 回归测试：scale>1 折叠同样不得共享 Qubits 底层数组。
+func TestFoldScaleThreeQubitsIndependent(t *testing.T) {
+	gates := []model.Gate{{Name: "CNOT", Qubits: []int{0, 1}}}
+	out, err := Fold(gates, 3)
+	if err != nil {
+		t.Fatalf("fold: %v", err)
+	}
+	if len(out) != 3 {
+		t.Fatalf("scale=3 len = %d, want 3", len(out))
+	}
+	for _, g := range out {
+		if len(g.Qubits) != 2 || g.Qubits[0] != 0 || g.Qubits[1] != 1 {
+			t.Fatalf("folded gate qubits = %v, want [0 1]", g.Qubits)
+		}
+		// 改写每个变体门量子位，源电路不得受影响。
+		g.Qubits[0] = 777
+		g.Qubits[1] = 888
+	}
+	if gates[0].Qubits[0] != 0 || gates[0].Qubits[1] != 1 {
+		t.Fatalf("scale=3 aliasing: source qubits = %v, want [0 1] (variant polluted original circuit)", gates[0].Qubits)
+	}
+}
+
 func TestFoldScaleThree(t *testing.T) {
 	gates := []model.Gate{{Name: "H", Qubits: []int{0}}}
 	out, err := Fold(gates, 3)
