@@ -188,6 +188,38 @@ func TestPlanSnapshotUpdate(t *testing.T) {
 	}
 }
 
+func TestEvidencePointsRoundTripAscending(t *testing.T) {
+	// 重启读取边界：生产者（pointsFromResults）按 fold scale 升序产出证据点，
+	// 持久化层须忠实保序读回，保证冻结后重启读取外推点顺序一致。
+	db := newTestDB(t)
+	defer db.Close()
+	ev := &model.Evidence{
+		PlanID: "p1", Method: "linear",
+		Points: []model.ExtrapolationPoint{
+			{FoldScale: 1, Expectation: 0.7},
+			{FoldScale: 3, Expectation: 0.5},
+			{FoldScale: 5, Expectation: 0.3},
+		},
+		Extrapolated: 0.8, R2: 1.0, CreatedAt: time.Now().UTC(),
+	}
+	if err := db.SaveEvidence(ev); err != nil {
+		t.Fatalf("save evidence: %v", err)
+	}
+	got, err := db.GetEvidence("p1")
+	if err != nil {
+		t.Fatalf("get evidence: %v", err)
+	}
+	want := []int{1, 3, 5}
+	if len(got.Points) != len(want) {
+		t.Fatalf("points = %v, want len %d", got.Points, len(want))
+	}
+	for i, p := range got.Points {
+		if p.FoldScale != want[i] {
+			t.Fatalf("points[%d].FoldScale = %d, want %d (points=%v)", i, p.FoldScale, want[i], got.Points)
+		}
+	}
+}
+
 func TestStatsCounts(t *testing.T) {
 	db := newTestDB(t)
 	defer db.Close()

@@ -26,7 +26,8 @@ func BuildPointsFromResults(results []model.PlanResult) ([]model.ExtrapolationPo
 			Expectation: s / float64(cnt[scale]),
 		})
 	}
-	sort.Slice(points, func(i, j int) bool { return points[i].FoldScale > points[j].FoldScale })
+	// 外推点按 fold scale 升序稳定输出，与 plan.pointsFromResults 保持一致。
+	sort.Slice(points, func(i, j int) bool { return points[i].FoldScale < points[j].FoldScale })
 	if len(points) < 2 {
 		return nil, fmt.Errorf("%w: need results from >= 2 distinct fold scales", model.ErrExtrapolation)
 	}

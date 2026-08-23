@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"task180-quantnoise/internal/circuit"
 	"task180-quantnoise/internal/model"
 )
 
@@ -13,6 +14,9 @@ import (
 //
 // 前置条件：计划状态为 executable；冻结后状态 frozen，
 // 快照写入计划记录，后续任何设备/电路更新不改变快照内容。
+//
+// 快照中的 fold_scales 在此处规范化为升序去重合法值，使冻结产物
+// 不依赖上游传入顺序；冻结后重启读取仍保持一致。
 func Freeze(p *model.Plan, snap Snapshot) error {
 	if p.Status != model.PlanExecutable {
 		return fmt.Errorf("%w: plan %s is %s, need executable", model.ErrInvalidState, p.ID, p.Status)
@@ -20,6 +24,7 @@ func Freeze(p *model.Plan, snap Snapshot) error {
 	if p.FrozenAt != nil {
 		return fmt.Errorf("%w: plan %s already frozen", model.ErrPlanFrozen, p.ID)
 	}
+	snap = normalizeSnapshotScales(snap)
 	raw, err := SnapshotJSON(snap)
 	if err != nil {
 		return err
@@ -29,6 +34,12 @@ func Freeze(p *model.Plan, snap Snapshot) error {
 	p.Status = model.PlanFrozen
 	p.FrozenAt = &now
 	return nil
+}
+
+// normalizeSnapshotScales 把快照的 fold_scales 规范为升序去重合法值。
+func normalizeSnapshotScales(snap Snapshot) Snapshot {
+	snap.FoldScales = circuit.FoldScalesOf(snap.FoldScales)
+	return snap
 }
 
 // AttachResults 关联实验结果并生成外推证据。
@@ -68,6 +79,8 @@ func pointsFromResults(results []model.PlanResult) []model.ExtrapolationPoint {
 	for s, v := range sum {
 		pts = append(pts, model.ExtrapolationPoint{FoldScale: s, Expectation: v / float64(cnt[s])})
 	}
-	sort.Slice(pts, func(i, j int) bool { return pts[i].FoldScale > pts[j].FoldScale })
+	// 外推点按 fold scale 升序稳定输出；该顺序随证据落库，
+	// 冻结后重启读取仍保持一致。
+	sort.Slice(pts, func(i, j int) bool { return pts[i].FoldScale < pts[j].FoldScale })
 	return pts
 }

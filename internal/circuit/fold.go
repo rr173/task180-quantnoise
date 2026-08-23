@@ -7,6 +7,7 @@ package circuit
 
 import (
 	"fmt"
+	"sort"
 
 	"task180-quantnoise/internal/model"
 )
@@ -76,7 +77,10 @@ func FoldedDepth(baseDepth, scale int) int {
 	return baseDepth * scale
 }
 
-// FoldScalesOf 返回策略指定的合法折叠尺度列表（过滤非法值）。
+// FoldScalesOf 返回策略指定的合法折叠尺度列表：过滤非法值、去重、升序稳定。
+//
+// 升序是 fold scale 的规范表示：策略落库、快照冻结与重启读取后的
+// fold_scales 列表均以此顺序呈现，保证冻结前后与重启读取一致。
 func FoldScalesOf(scales []int) []int {
 	var out []int
 	seen := map[int]bool{}
@@ -86,5 +90,6 @@ func FoldScalesOf(scales []int) []int {
 			seen[s] = true
 		}
 	}
+	sort.Ints(out)
 	return out
 }

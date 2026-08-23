@@ -138,6 +138,20 @@ func TestFoldScalesOfDedup(t *testing.T) {
 	}
 }
 
+func TestFoldScalesOfSortsAscending(t *testing.T) {
+	// 乱序输入必须按升序稳定输出，作为快照与重启读取的规范表示。
+	out := FoldScalesOf([]int{5, 3, 1, 3, 7, 1})
+	want := []int{1, 3, 5, 7}
+	if len(out) != len(want) {
+		t.Fatalf("FoldScalesOf = %v, want %v", out, want)
+	}
+	for i, s := range out {
+		if s != want[i] {
+			t.Fatalf("FoldScalesOf = %v, want %v", out, want)
+		}
+	}
+}
+
 func TestGateSetOfAndBasesOf(t *testing.T) {
 	gates := []model.Gate{
 		{Name: "H", Qubits: []int{0}},

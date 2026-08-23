@@ -131,6 +131,33 @@ func TestBuildPointsFromResults(t *testing.T) {
 	}
 }
 
+func TestBuildPointsFromResultsAscendingOrder(t *testing.T) {
+	// 乱序、重复尺度输入下，外推点仍须按 fold scale 升序稳定输出。
+	results := []model.PlanResult{
+		{PlanID: "p", VariantID: "v5", FoldScale: 5, Expectation: 0.3},
+		{PlanID: "p", VariantID: "v1a", FoldScale: 1, Expectation: 0.7},
+		{PlanID: "p", VariantID: "v1b", FoldScale: 1, Expectation: 0.5},
+		{PlanID: "p", VariantID: "v3", FoldScale: 3, Expectation: 0.5},
+	}
+	pts, err := BuildPointsFromResults(results)
+	if err != nil {
+		t.Fatalf("build points: %v", err)
+	}
+	want := []int{1, 3, 5}
+	if len(pts) != len(want) {
+		t.Fatalf("points = %v, want %v", pts, want)
+	}
+	for i, p := range pts {
+		if p.FoldScale != want[i] {
+			t.Fatalf("points[%d].FoldScale = %d, want %d (pts=%v)", i, p.FoldScale, want[i], pts)
+		}
+	}
+	// 尺度 1 两次测量取平均：(0.7+0.5)/2 = 0.6
+	if math.Abs(pts[0].Expectation-0.6) > 1e-9 {
+		t.Fatalf("expectation = %v, want 0.6", pts[0].Expectation)
+	}
+}
+
 func TestBuildPointsFromResultsTooFew(t *testing.T) {
 	_, err := BuildPointsFromResults([]model.PlanResult{
 		{PlanID: "p", VariantID: "v1", FoldScale: 1, Expectation: 0.7},

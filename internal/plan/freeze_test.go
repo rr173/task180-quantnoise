@@ -110,3 +110,51 @@ func TestAttachResultsRequiresTwoScales(t *testing.T) {
 		t.Fatal("single scale should fail")
 	}
 }
+
+func TestAttachResultsPointsAscendingOrder(t *testing.T) {
+	// 乱序、重复尺度输入下，外推点须按 fold scale 升序稳定输出；
+	// 该顺序随证据落库并在重启读取后保持一致。
+	p := &model.Plan{ID: "p", Status: model.PlanFrozen}
+	results := []model.PlanResult{
+		{PlanID: "p", VariantID: "v5", FoldScale: 5, Expectation: 0.3},
+		{PlanID: "p", VariantID: "v1a", FoldScale: 1, Expectation: 0.7},
+		{PlanID: "p", VariantID: "v1b", FoldScale: 1, Expectation: 0.5},
+		{PlanID: "p", VariantID: "v3", FoldScale: 3, Expectation: 0.5},
+	}
+	pts, err := AttachResults(p, results)
+	if err != nil {
+		t.Fatalf("attach: %v", err)
+	}
+	want := []int{1, 3, 5}
+	if len(pts) != len(want) {
+		t.Fatalf("points = %v, want len %d", pts, len(want))
+	}
+	for i, pt := range pts {
+		if pt.FoldScale != want[i] {
+			t.Fatalf("pts[%d].FoldScale = %d, want %d (pts=%v)", i, pt.FoldScale, want[i], pts)
+		}
+	}
+}
+
+func TestSnapshotFreezeFoldScalesAscending(t *testing.T) {
+	// 冻结快照固化的 fold_scales 须为升序规范表示，
+	// 重启后 ParseSnapshot 读取仍保持升序与一致。
+	p := &model.Plan{ID: "p", Status: model.PlanExecutable}
+	snap := Snapshot{PlanID: "p", FoldScales: []int{5, 3, 1}}
+	if err := Freeze(p, snap); err != nil {
+		t.Fatalf("freeze: %v", err)
+	}
+	parsed, err := ParseSnapshot(p.Snapshot)
+	if err != nil {
+		t.Fatalf("parse snapshot: %v", err)
+	}
+	want := []int{1, 3, 5}
+	if len(parsed.FoldScales) != len(want) {
+		t.Fatalf("fold scales = %v, want %v", parsed.FoldScales, want)
+	}
+	for i, s := range parsed.FoldScales {
+		if s != want[i] {
+			t.Fatalf("parsed.FoldScales = %v, want %v", parsed.FoldScales, want)
+		}
+	}
+}
